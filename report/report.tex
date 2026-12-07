@@ -1,0 +1,255 @@
+\documentclass{article}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{subcaption}
+\usepackage{hyperref}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{caption}
+\graphicspath{ {./figures/} }
+
+\title{Neural Networks and Deep Learning - Project 3 Report}
+\author{Alireza Salahi}
+\date{July 3, 2026}
+
+\begin{document}
+\maketitle
+
+\section{Conditional GAN on Fashion-MNIST (Part 1)}
+
+This part studies a class-conditional GAN trained on Fashion-MNIST. The goal is to generate class-specific clothing images while keeping the training setup simple enough to highlight the effect of conditioning.
+
+\subsection{Architecture Explanation}
+The conditional GAN in this project is built around two fully connected networks: a generator and a discriminator. The model is trained on Fashion-MNIST images of size $28\times 28$, and both networks are conditioned on class labels through learnable embeddings. This makes the model a cGAN rather than an unconditional GAN, because the generated image depends on both random noise and the requested class.
+
+The notebook prints the network structure as follows.
+
+Generator structure:
+\begin{quote}
+\begin{itemize}
+\item Label embedding: $10 \rightarrow 50$
+\item Input: latent vector $z \in \mathbb{R}^{100}$ concatenated with the 50-dimensional label embedding
+\item Fully connected stack: $150 \rightarrow 256 \rightarrow 512 \rightarrow 1024 \rightarrow 784$
+\item Activations: LeakyReLU after each hidden layer, Tanh at the output
+\end{itemize}
+\end{quote}
+
+Discriminator structure:
+\begin{quote}
+\begin{itemize}
+\item Label embedding: $10 \rightarrow 50$
+\item Input: flattened image of size 784 concatenated with the 50-dimensional label embedding
+\item Fully connected stack: $834 \rightarrow 512 \rightarrow 256 \rightarrow 1$
+\item Activations: LeakyReLU in the hidden layers, Sigmoid at the output
+\end{itemize}
+\end{quote}
+
+The total number of trainable parameters is 1,499,652 for the generator and 559,605 for the discriminator.
+
+\subsection{Training Configuration}
+The cGAN was trained using only the Fashion-MNIST training set. No test set was used during training. The notebook printout shows a full training set size of 60,000 samples and a sampled subset of 18,000 images, which corresponds to 30\% of the training set. The training configuration used 30 epochs, batch size 64, learning rate $2\times 10^{-4}$, and Adam optimization with betas $(0.5, 0.999)$. The adversarial objective used binary cross-entropy loss for both the generator and discriminator.
+
+\subsection{Results and Visualizations}
+Figure~\ref{fig:cgan_grid} shows the generated Fashion-MNIST samples after training. Figure~\ref{fig:cgan_stage} shows the progression from epoch 1 to the final epoch. Figure~\ref{fig:cgan_losses} shows the generator and discriminator loss curves across training iterations. The final reported losses were a generator loss of 0.969457 and a discriminator loss of 0.685158.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{figures/cgan_generated_grid.png}
+\caption{Generated Fashion-MNIST samples across all 10 classes after 30 epochs}
+\label{fig:cgan_grid}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{figures/cgan_stage_comparison.png}
+\caption{cGAN sample progression from epoch 1 to epoch 30}
+\label{fig:cgan_stage}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/cgan_losses.png}
+\caption{Generator and Discriminator loss during training}
+\label{fig:cgan_losses}
+\end{figure}
+
+\subsection{Discussion and Analysis}
+
+\paragraph{Q1: What is the main difference between a GAN and a cGAN?}
+A standard GAN generates from noise only, while a cGAN also receives a class label. Here the label conditions both networks, so the model learns $p(x\mid y)$ instead of just $p(x)$ and can generate a chosen Fashion-MNIST class.
+
+\paragraph{Q2: How did you provide class information to the generator and discriminator?}
+Class labels were passed through a learnable embedding layer of size 50. In the generator, the embedding was concatenated with the 100-dimensional noise vector. In the discriminator, the embedding was concatenated with the flattened image vector before classification.
+
+\paragraph{Q3: Which classes were easier or harder to generate?}
+Trouser, Sandal, Sneaker, and Bag are the easiest classes because they have strong silhouettes and lower shape ambiguity. Shirt, T-shirt/top, Coat, and Pullover are the hardest because their outlines overlap heavily and the generator blurs them together. Dress is in the middle: recognizable, but still structurally soft.
+
+\paragraph{Q4: How did the generated images change during training?}
+The stage comparison shows a clear shift from noisy, class-ambiguous samples at epoch 1 to more stable class silhouettes by the end of training. The model learns coarse structure first, while fine detail remains limited.
+
+\paragraph{Q5: How did the generator and discriminator losses behave?}
+The losses are fairly stable overall. The generator loss falls from above 2.0 to below 1.0, while the discriminator settles around 0.65--0.68. That pattern suggests balanced adversarial training without obvious mode collapse, although the model still fluctuates as expected for a simple GAN.
+
+\paragraph{Q6: How could the results be improved?}
+Use a convolutional DCGAN-style architecture, add spectral normalization or a gradient penalty, tune the generator/discriminator learning-rate balance, train longer on more data, and consider residual or attention-based blocks for sharper class structure.
+
+\section{Grayscale Image Colorization (Part 2)}
+
+This part treats colorization as supervised image-to-image translation. The model receives grayscale input and learns to reconstruct the corresponding RGB image from a compact latent representation.
+
+\subsection{Architecture Explanation}
+The notebook output shows the following structure.
+
+Encoder structure:
+\begin{quote}
+\begin{itemize}
+\item Input: $1 \times 128 \times 128$ grayscale image
+\item Convolution blocks: $1 \rightarrow 32 \rightarrow 64 \rightarrow 128 \rightarrow 256$
+\item Kernel/stride pattern: $3\times 3$, stride 2, padding 1
+\item BatchNorm and ReLU after each convolution
+\end{itemize}
+\end{quote}
+
+Decoder structure:
+\begin{quote}
+\begin{itemize}
+\item Latent feature map: 256 channels
+\item Transposed convolutions: $256 \rightarrow 128 \rightarrow 64 \rightarrow 32 \rightarrow 3$
+\item Kernel/stride pattern: $4\times 4$, stride 2, padding 1
+\item BatchNorm and ReLU in hidden layers, Sigmoid at the output
+\end{itemize}
+\end{quote}
+
+This is a pure convolutional encoder-decoder without skip connections, so color must be recovered entirely from the compressed latent representation.
+
+\subsection{Preprocessing}
+The dataset contains 490 training images and 10 test images. The training set is split into 392 training samples and 98 validation samples using an 80/20 split. All images are resized to $128\times 128$ pixels and normalized to the range $[0,1]$. RGB to grayscale conversion uses the standard luminance formula
+\[
+\text{gray} = 0.299R + 0.587G + 0.114B.
+\]
+This preserves perceptual brightness more faithfully than a simple channel average and gives the model a more realistic grayscale input.
+
+\subsection{Training Configuration}
+The notebook reports 40 epochs for the run shown in the outputs, with batch size 16 and learning rate $10^{-3}$ using Adam optimization. The main training configuration in the notebook uses L1 loss, which is the better-performing setting for the final version of the experiment. The loss curve and test grid show that the model was trained stably and reached a reasonable reconstruction quality on the small dataset.
+
+\subsection{Results and Visualizations}
+Figure~\ref{fig:color_loss} shows the training and validation loss curves for the colorization model. Figure~\ref{fig:color_grid} shows the test results on 10 samples, each displayed as grayscale input, colorized output, and original RGB image. The reported quantitative metrics on the test set are summarized in Table~\ref{tab:metrics}. The notebook outputs give a mean test L1 loss of 0.063590, MSE of 0.008000, PSNR of 21.3331 dB, and SSIM of 0.6836.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/colorization_loss_l1.png}
+\caption{Training and validation loss for colorization autoencoder}
+\label{fig:color_loss}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{figures/test_results_grid_l1.png}
+\caption{Colorization results on test set}
+\label{fig:color_grid}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{ccc}
+\toprule
+MSE & PSNR (dB) & SSIM \\
+\midrule
+0.0080 & 21.33 & 0.6836 \\
+\bottomrule
+\end{tabular}
+\caption{Test set evaluation metrics}
+\label{tab:metrics}
+\end{table}
+
+\subsection{Loss Function Comparison}
+The initial MSE run produced yellowish, blurry outputs because MSE encourages averaging over plausible colors. Switching to L1 reduced the tint and sharpened the results. For this task, L1 is the better choice.
+
+\subsection{Discussion and Analysis}
+
+\paragraph{Q1: How does the encoder-decoder structure help in image colorization?}
+The encoder captures structure in a compact latent code, and the decoder expands that code back into RGB. This works well for colorization because the network learns layout first and then maps that layout to plausible colors.
+
+\paragraph{Q2: What loss function did you use and why?}
+The final model uses L1 loss because it gives sharper results and less color averaging than MSE. MSE is more likely to produce washed-out, yellowish outputs, so L1 is better here.
+
+\paragraph{Q3: Which test images were colorized better?}
+Images with clear semantic regions, such as sky, grass, or large object regions, were colorized best because the model can map them to common color priors more easily.
+
+\paragraph{Q4: Which test images were more difficult to colorize?}
+Ambiguous objects, unusual lighting, and textures with many valid colors were harder because the model has to guess among multiple plausible outputs.
+
+\paragraph{Q5: What are the main limitations of using a simple Convolutional Autoencoder for image colorization?}
+The main limitations are blur, averaging over multiple valid colors, weak semantic understanding, and information loss in the bottleneck.
+
+\paragraph{Q6: How could the colorization results be improved?}
+A U-Net, perceptual plus adversarial loss, attention, more data, and CIELAB-based training would all improve sharpness and color realism.
+
+\section{Adversarial Autoencoder (Bonus)}
+
+This bonus part explores a latent-space autoencoder trained with adversarial regularization so that encoded features match a Gaussian prior.
+
+\subsection{Architecture Explanation}
+The notebook shows three components.
+
+Encoder structure:
+\begin{itemize}
+\item Input: $3 \times 64 \times 64$ RGB image
+\item Convolution stack: $3 \rightarrow 64 \rightarrow 128 \rightarrow 256 \rightarrow 512$
+\item Output projection: flattened $512 \times 4 \times 4$ feature map to a 96-dimensional latent vector
+\end{itemize}
+
+Decoder structure:
+\begin{itemize}
+\item Latent input: 96-dimensional vector
+\item Fully connected expansion to $512 \times 4 \times 4$
+\item Transposed convolutions reconstruct the RGB image back to $64 \times 64$
+\end{itemize}
+
+Discriminator structure:
+\begin{itemize}
+\item Input: 96-dimensional latent vector
+\item Fully connected classifier that distinguishes prior samples from encoded samples
+\end{itemize}
+
+The adversarial part forces the encoded latent distribution to match $\mathcal{N}(0,1)$, which makes direct sampling possible at test time.
+
+\subsection{Training Configuration}
+The experiment uses $64\times 64$ images, a latent dimension of 96, and a Gaussian $\mathcal{N}(0,1)$ prior. Reconstruction and edge losses are both L1-based, while the adversarial component uses binary cross-entropy. The optimization setup uses three Adam optimizers: one for the autoencoder with learning rate $2\times 10^{-4}$, one for the discriminator with learning rate $10^{-4}$, and one for the encoder adversarial update with learning rate $2\times 10^{-4}$. The training run uses 60 epochs with $\lambda_{\text{adv}}=0.7$ and $\lambda_{\text{edge}}=0.15$. The notebook also documents multiple training attempts with different hyperparameters and architectural adjustments in an effort to improve the visual quality of the generated samples.
+
+\subsection{Results and Visualizations}
+Figure~\ref{fig:aae_pca} shows the PCA comparison between the learned latent distribution and the Gaussian prior. Figure~\ref{fig:aae_samples} shows random samples generated by decoding latent vectors drawn from the prior. Figure~\ref{fig:aae_interp} shows latent interpolation between two test images.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.6\textwidth]{figures/latent_pca_comparison.png}
+\caption{PCA visualization of learned latent distribution vs. Gaussian prior}
+\label{fig:aae_pca}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/aae_generated_samples.png}
+\caption{Random samples generated from Gaussian prior}
+\label{fig:aae_samples}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/latent_interpolation.png}
+\caption{Latent space interpolation between two test images}
+\label{fig:aae_interp}
+\end{figure}
+
+\subsection{Discussion and Analysis}
+The PCA plot shows partial but not perfect alignment with the Gaussian prior. Interpolations are smooth, which means the latent space is continuous, but the decoded images remain blurry. Even after multiple hyperparameter and architecture adjustments, the small dataset and the balance between reconstruction and adversarial losses limit sharpness. Compared with the colorization autoencoder, the AAE is harder to optimize and produces weaker visual detail.
+
+\section{Conclusion}
+Across the three projects, the central theme is learning useful representations under different supervision signals. The conditional GAN demonstrated class-controlled generation on Fashion-MNIST and showed that label conditioning improves semantic control, though a simple fully connected architecture still limits image sharpness. The colorization autoencoder showed that an encoder-decoder model can recover plausible RGB structure from grayscale inputs, and that L1 loss is superior to MSE for avoiding washed-out color averages. The adversarial autoencoder explored latent-space regularization and sampling, but the small dataset and the complexity of the task limited sample quality.
+
+The main lessons are that architecture choice matters as much as loss design, and that image generation quality depends heavily on how well the model matches the inductive biases of the task. Convolutional structure, skip connections, stronger perceptual objectives, and better regularization would likely improve all three projects. Even so, the experiments provide a useful comparison of adversarial learning, deterministic reconstruction, and latent-space shaping in deep generative modeling.
+
+\end{document}
